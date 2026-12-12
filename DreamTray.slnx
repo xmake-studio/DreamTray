@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/plugins/">
     <Project Path="plugins/DreamTray.Plugin.CyberVfd/DreamTray.Plugin.CyberVfd.csproj" />
+    <Project Path="plugins/DreamTray.Plugin.HLink/DreamTray.Plugin.HLink.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/DreamTray.App/DreamTray.App.csproj" />

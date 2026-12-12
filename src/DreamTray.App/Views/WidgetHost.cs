@@ -32,6 +32,10 @@ internal sealed class WidgetHost : Border
     private readonly Grid _header;
     private readonly ContentPresenter _body;
     private FrameworkElement? _accessory;
+    private UIElement? _bodyElement;
+
+    private static readonly System.ComponentModel.DependencyPropertyDescriptor VisibilityDescriptor =
+        System.ComponentModel.DependencyPropertyDescriptor.FromProperty(VisibilityProperty, typeof(UIElement));
 
     public WidgetInstance Instance => _instance;
 
@@ -106,8 +110,11 @@ internal sealed class WidgetHost : Border
         // A widget whose whole control fits in the header (the theme switch) hands back
         // a collapsed body; without this the card would keep the gap under the title
         // and the row it saved would come straight back as padding.
-        if (body.Content is UIElement { Visibility: Visibility.Collapsed })
-            header.Margin = new Thickness(0);
+        // Watched, not checked once: a widget may collapse its body later (a device
+        // switched off whose switch sits in the title row).
+        _bodyElement = body.Content as UIElement;
+        if (_bodyElement != null) VisibilityDescriptor.AddValueChanged(_bodyElement, OnBodyVisibilityChanged);
+        SyncHeaderGap();
 
         var stack = new StackPanel();
         stack.Children.Add(header);
@@ -126,8 +133,14 @@ internal sealed class WidgetHost : Border
     {
         CloseSettings();
         if (_accessory != null) _header.Children.Remove(_accessory);
+        if (_bodyElement != null) VisibilityDescriptor.RemoveValueChanged(_bodyElement, OnBodyVisibilityChanged);
         _body.Content = null;
     }
+
+    private void OnBodyVisibilityChanged(object? sender, EventArgs e) => SyncHeaderGap();
+
+    private void SyncHeaderGap() =>
+        _header.Margin = _bodyElement is { Visibility: Visibility.Collapsed } ? new Thickness(0) : new Thickness(0, 0, 0, 6);
 
     /// <summary>
     /// Belt and braces for the same problem: an element still parented elsewhere
