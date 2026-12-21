@@ -116,6 +116,23 @@ public sealed class BrightnessService : IDisposable
     private long _lastScanTicks;
 
     /// <summary>
+    /// DDC handles that must not be carried over to the next scan. A panel that has
+    /// just been through a power cycle — the blackout's, a sleep resume, the displays
+    /// turning back on — can keep answering reads on the handle it had before while
+    /// refusing every write on it, and the carry-over below keeps a handle whenever
+    /// a read succeeds. Retirement is what forces the scan to probe a fresh one.
+    /// </summary>
+    private readonly object _retireGate = new();
+    private readonly HashSet<nint> _retiredHandles = new();
+    /// <summary>When the last write-failure-triggered re-scan was kicked, in UTC ticks.</summary>
+    private long _lastRetireScanTicks;
+    /// <summary>
+    /// How close together two write-failure re-scans may be: a slider drag that keeps
+    /// failing must not queue one scan per mouse-move.
+    /// </summary>
+    private static readonly long RetireScanMinGapTicks = TimeSpan.FromSeconds(10).Ticks;
+
+    /// <summary>
     /// What the enumeration is doing, for the UI to explain the wait. Cheap and
     /// lock-light: a widget asks this on every rebuild.
     /// </summary>
@@ -187,6 +204,27 @@ public sealed class BrightnessService : IDisposable
         // retry ladder: whatever prompted it is new information about the hardware.
         Interlocked.Exchange(ref _healStep, 0);
         QueueScan(onCompleted);
+    }
+
+    /// <summary>
+    /// Mark every open DDC handle as untrusted and re-probe for fresh ones. A panel
+    /// that has just been through a power cycle can keep answering reads on the
+    /// handle it had before while refusing every write on it — which silently
+    /// breaks brightness restore, because the carry-over in <see cref="EnumerateCore"/>
+    /// keeps a handle whenever a read succeeds. Call before <see cref="RequestRestore"/>
+    /// after a blackout, a sleep resume or the displays turning back on.
+    /// </summary>
+    public void RetireDdcHandles(string reason)
+    {
+        int added = 0;
+        lock (_retireGate)
+        {
+            foreach (var t in _targets)
+                if (t.HasDdcHandle && _retiredHandles.Add(t.DdcHandle)) added++;
+        }
+        if (added == 0) return; // nothing new: a scan is already working on it
+        _log($"brightness: DDC handles retired after {reason} — re-probing for fresh ones");
+        RefreshAsync();
     }
 
     private readonly object _requestGate = new();
@@ -280,6 +318,12 @@ public sealed class BrightnessService : IDisposable
         foreach (var t in previous)
             if (t.HasDdcHandle) known[t.Public.Id] = t;
 
+        // Retired handles are never carried over: the scan probes the freshly opened
+        // one for that monitor, and the sweep below frees the retired handle.
+        var retired = new HashSet<nint>();
+        lock (_retireGate)
+            foreach (var h in _retiredHandles) retired.Add(h);
+
         var list = new List<Target>();
 
         // --- laptop panel (WMI) ---
@@ -329,7 +373,7 @@ public sealed class BrightnessService : IDisposable
             // handle is still open (the previous list is only freed once the new one
             // is built) — a state some monitors answer badly to, and one that now
             // happens on every single panel open.
-            if (known.TryGetValue(MakeId(monitor), out var existing))
+            if (known.TryGetValue(MakeId(monitor), out var existing) && !retired.Contains(existing.DdcHandle))
             {
                 int value;
                 // One read on the handle we already have, both to refresh the value
@@ -421,6 +465,11 @@ public sealed class BrightnessService : IDisposable
                 t.WmiMethods?.Dispose();
             }
         }
+
+        // Every retirement the snapshot saw has been consumed: the handle it named
+        // is either carried over (not retired, read succeeded) or destroyed above.
+        // Clearing also keeps a freed address from being mistaken for a new handle.
+        lock (_retireGate) _retiredHandles.Clear();
 
         _notResponding = missing.Count;
         Interlocked.Exchange(ref _lastScanTicks, DateTimeOffset.UtcNow.UtcTicks);
@@ -1021,11 +1070,40 @@ public sealed class BrightnessService : IDisposable
         int min = t.MaxDdc > t.MinDdc ? t.MinDdc : 0;
         int max = t.MaxDdc > t.MinDdc ? t.MaxDdc : 100;
         uint raw = (uint)Math.Round(min + (max - min) * percent / 100.0);
-        bool written = t.UseVcp
+        bool vcp = t.UseVcp;
+        bool written = vcp
             ? SetVCPFeature(t.DdcHandle, BrightnessVcpCode, raw)
             : SetMonitorBrightness(t.DdcHandle, raw);
-        if (!written)
-            _log($"DDC/CI write rejected by {t.Public.Name}");
+        if (written) return;
+
+        // Say which call failed and why: a handle that survived a power cycle can
+        // keep answering reads while refusing writes, and without the API and the
+        // error code there is no way to tell that from a monitor rejecting the value.
+        int error = Marshal.GetLastWin32Error();
+        _log($"DDC/CI write rejected by {t.Public.Name}: " +
+             $"{(vcp ? "SetVCPFeature" : "SetMonitorBrightness")}(raw {raw}), win32 error {error}");
+
+        // Retire the handle so the next scan replaces it with a fresh one; the
+        // restore ladder re-sends while the level is still off, and the write then
+        // lands on the fresh handle.
+        RetireDdcHandle(t.DdcHandle);
+    }
+
+    /// <summary>
+    /// Mark one DDC handle as untrusted and, at most every few seconds, kick a
+    /// re-scan that replaces it. Called from the write worker, under _ddcGate —
+    /// the scan waits for that gate rather than deadlocking on it. QueueScan, not
+    /// RefreshAsync: a failed write is not new information about which monitors
+    /// exist, so it must not restart the retry ladder for missing ones.
+    /// </summary>
+    private void RetireDdcHandle(nint handle)
+    {
+        lock (_retireGate) _retiredHandles.Add(handle);
+        long now = DateTimeOffset.UtcNow.UtcTicks;
+        long last = Interlocked.Read(ref _lastRetireScanTicks);
+        if (now - last < RetireScanMinGapTicks) return;
+        Interlocked.Exchange(ref _lastRetireScanTicks, now);
+        QueueScan(null);
     }
 
     public void Dispose()

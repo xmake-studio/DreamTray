@@ -27,6 +27,12 @@ public interface IPluginHost
     /// <summary>Current app/Windows theme, with a change notification.</summary>
     IThemeInfo Theme { get; }
 
+    /// <summary>
+    /// The whole-machine blackout: every monitor powered down and every serial
+    /// display's power cut while the PC keeps running. See <see cref="IBlackoutMode"/>.
+    /// </summary>
+    IBlackoutMode Blackout { get; }
+
     /// <summary>Append a line to the shared log file. Cheap and non-throwing.</summary>
     void Log(string message);
 
@@ -52,4 +58,30 @@ public interface IThemeInfo
     bool IsDark { get; }
     /// <summary>Raised on the UI thread after <see cref="IsDark"/> changes.</summary>
     event Action? Changed;
+}
+
+/// <summary>
+/// The whole-machine blackout mode: every monitor is powered down and every
+/// plugin device's power is cut, while the PC keeps running. The first
+/// mouse-button press ends it — Windows wakes the monitors on the press itself,
+/// and the mode puts each serial display back the way it was before it started.
+/// </summary>
+public interface IBlackoutMode
+{
+    /// <summary>True while the blackout is in force.</summary>
+    bool IsActive { get; }
+
+    /// <summary>Raised on the UI thread when <see cref="IsActive"/> changes.</summary>
+    event Action<bool>? ActiveChanged;
+
+    /// <summary>
+    /// Start the blackout. Call it on the UI thread: the mouse hook that ends the
+    /// mode is installed there, and a thread that pumps no messages would never
+    /// receive its callback. Refused for a short while after an exit, so the press
+    /// that ended the blackout cannot start a new one.
+    /// </summary>
+    void Enter();
+
+    /// <summary>End the blackout early. A mouse-button press does this automatically.</summary>
+    void Exit();
 }

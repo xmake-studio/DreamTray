@@ -22,6 +22,7 @@ internal sealed class WidgetRegistry(AppServices services)
         new LoadWidgetFactory(),
         new DisplayModeWidgetFactory(),
         new SleepWidgetFactory(),
+        new BlackoutWidgetFactory(),
     ];
 
     /// <summary>Every registered factory, whether or not this machine supports it.</summary>

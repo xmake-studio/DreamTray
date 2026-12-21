@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>DreamTray.Plugins.LanPower</RootNamespace>
+    <AssemblyName>DreamTray.Plugin.LanPower</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Private=false: the contracts assembly must come from the host at runtime,
+         or the plugin's IDreamPlugin would be a different type than the one the
+         loader checks against. -->
+    <ProjectReference Include="..\..\src\DreamTray.Contracts\DreamTray.Contracts.csproj"
+                      Private="false" />
+  </ItemGroup>
+
+</Project>

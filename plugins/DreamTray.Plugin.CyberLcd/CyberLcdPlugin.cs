@@ -14,7 +14,7 @@ namespace DreamTray.Plugins.CyberLcd;
 /// the display backlight, mode + color/gradient + brightness + LED count for
 /// the desk-perimeter strip.
 /// </summary>
-public sealed class CyberLcdPlugin : DreamPluginBase
+public sealed class CyberLcdPlugin : DreamPluginBase, IDevicePower
 {
     private readonly object _gate = new();
     private readonly Queue<string> _outbox = new();
@@ -354,6 +354,9 @@ public sealed class CyberLcdPlugin : DreamPluginBase
     }
 
     // ---------------------------------------------------------------- controls
+
+    /// <summary>Master power state, for DreamTray's blackout mode. See <see cref="IDevicePower"/>.</summary>
+    public bool DevicePowered => DevicePower;
 
     public void SetDevicePower(bool on)
     {

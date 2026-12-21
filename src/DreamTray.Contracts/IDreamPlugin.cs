@@ -40,6 +40,27 @@ public interface IDreamPlugin : IDisposable
 }
 
 /// <summary>
+/// A plugin whose device has a master power switch. DreamTray's blackout mode cuts
+/// the power of every plugin implementing this while the monitors are off, and puts
+/// each one back the way it was on the way out. Besides the serial displays, the
+/// AULA HERO plugin implements it to turn the keyboard's lighting off.
+/// </summary>
+public interface IDevicePower
+{
+    /// <summary>
+    /// True when the device is powered. Reads the persisted setting, so it is
+    /// correct even before the plugin has started.
+    /// </summary>
+    bool DevicePowered { get; }
+
+    /// <summary>
+    /// Set the master power. Safe to call while the plugin is stopped: the setting
+    /// persists and the next start applies it.
+    /// </summary>
+    void SetDevicePower(bool on);
+}
+
+/// <summary>
 /// Convenience base class: implements the boilerplate so a plugin only overrides
 /// what it needs.
 /// </summary>

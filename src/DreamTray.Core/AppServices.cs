@@ -1,5 +1,6 @@
 using System.Windows.Threading;
 using Microsoft.Win32;
+using DreamTray.Blackout;
 using DreamTray.Display;
 using DreamTray.Logging;
 using DreamTray.Plugins;
@@ -28,6 +29,7 @@ public sealed class AppServices : IDisposable
     public PowerPolicyService PowerPolicy { get; }
     public AutostartService Autostart { get; }
     public PluginManager Plugins { get; }
+    public BlackoutService Blackout { get; }
     public IHardwareControl Hardware { get; }
 
     /// <summary>Called when a plugin or widget asks for a tray balloon.</summary>
@@ -80,6 +82,14 @@ public sealed class AppServices : IDisposable
         ApplyTdpSettings();
 
         Plugins = new PluginManager(this, Log.Write);
+        // Device power is enumerated lazily, so the blackout sees whatever plugins
+        // are loaded by the time it is used — and none at all if none are.
+        Blackout = new BlackoutService(dispatcher, Log.Write,
+            () => Plugins.Plugins.Select(p => p.Instance).OfType<IDevicePower>());
+        // A panel through the blackout's power cycle drops its DDC/CI brightness and
+        // can keep answering reads on its old handle while refusing writes, so the
+        // mode ending both retires the handles and asks for the levels back.
+        Blackout.ActiveChanged += OnBlackoutChanged;
     }
 
     /// <summary>
@@ -172,9 +182,28 @@ public sealed class AppServices : IDisposable
 
     private void OnDisplaysWoke(string reason)
     {
-        // A handle opened before the sleep may be dead now; the scan replaces it.
-        Brightness.RefreshAsync();
+        // A handle opened before the power cycle may answer reads while refusing
+        // writes, and a plain re-scan would carry it over unchanged — so retire the
+        // handles on the transitions that actually power-cycle the panels, and
+        // refresh plainly for the ones that do not.
+        if (reason is "resume from sleep" or "display turned on")
+            Brightness.RetireDdcHandles(reason);
+        else
+            Brightness.RefreshAsync();
         Brightness.RequestRestore(reason);
+    }
+
+    private void OnBlackoutChanged(bool active)
+    {
+        // The blackout powers the panels down and back up; a panel that has been
+        // through a power cycle forgets its DDC/CI brightness, and the handle it
+        // had before can keep answering reads while refusing writes. Retire the
+        // handles so the re-scan probes fresh ones, and put the levels back.
+        if (!active)
+        {
+            Brightness.RetireDdcHandles("blackout end");
+            Brightness.RequestRestore("blackout end");
+        }
     }
 
     /// <summary>Push the persisted brightness policy into the service. Call after editing it.</summary>
@@ -187,6 +216,10 @@ public sealed class AppServices : IDisposable
         _displayChangeDebounce.Dispose();
         DisplayWake.Woke -= OnDisplaysWoke;
         DisplayWake.Dispose();
+        Blackout.ActiveChanged -= OnBlackoutChanged;
+        // If the app is quitting mid-blackout, put the serial displays back while
+        // the plugins are still alive to take the command.
+        Blackout.Exit();
         Plugins.Dispose();
         Sensors.Dispose();
         Brightness.Dispose();
@@ -204,6 +237,7 @@ public sealed class AppServices : IDisposable
         public IStorage Storage => storage;
         public IHardwareControl Hardware => services.Hardware;
         public IThemeInfo Theme => services.Theme;
+        public IBlackoutMode Blackout => services.Blackout;
 
         public IDisposable SubscribeSensors(TimeSpan interval, Action<SystemSnapshot> onSample) =>
             services.Sensors.Subscribe(interval, onSample);

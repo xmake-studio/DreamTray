@@ -14,7 +14,7 @@ namespace DreamTray.Plugins.CyberVfd;
 ///
 /// Serial I/O runs on its own thread — a wedged COM port must not stall the UI.
 /// </summary>
-public sealed class CyberVfdPlugin : DreamPluginBase
+public sealed class CyberVfdPlugin : DreamPluginBase, IDevicePower
 {
     private readonly object _gate = new();
     private readonly Queue<string> _outbox = new();
@@ -287,6 +287,9 @@ public sealed class CyberVfdPlugin : DreamPluginBase
     }
 
     // ---------------------------------------------------------------- controls
+
+    /// <summary>Master power state, for DreamTray's blackout mode. See <see cref="IDevicePower"/>.</summary>
+    public bool DevicePowered => DevicePower;
 
     public void SetDevicePower(bool on)
     {

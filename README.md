@@ -65,9 +65,15 @@ and wasn't detected.
 | Load | CPU, GPU, memory. |
 | Sleep | Standby idle timeout and the lid-close action, read and written on the active Windows power plan. Shows the AC or battery half depending on what you are running on, and follows the charger. |
 | Resolution & refresh rate | Per-display mode picker. On a laptop, optionally switch to a chosen resolution and refresh rate when the charger comes or goes. Modes that do not match the panel's aspect ratio can be shown, faded, or left out. |
+| Blackout | One button: the PC keeps running while every monitor powers down and the serial displays (CyberLCD, CyberVFD) lose power and an AULA HERO keyboard's lighting goes dark (with its plugin enabled). Any mouse-button press ends it — the monitors wake on the press, and each device goes back the way it was. |
 
 Plugins can add widgets of their own; the bundled one is listed under
 [Writing a plugin](#writing-a-plugin).
+
+**LAN PCs** *(LAN power plugin)* — your other PCs running DreamTray, found on the
+local network and remembered: put any of them to sleep, hibernate, restart or shut
+it down, and wake it back up with Wake-on-LAN. PCs sharing a network key control
+each other; see [its README](plugins/DreamTray.Plugin.LanPower/README.md).
 
 Widgets are **drag-reorderable** (the ✎ button turns on edit mode), removable, and
 re-addable from the **+** picker. Order and per-widget settings persist in
@@ -248,6 +254,7 @@ src/
     Views/               Panel, settings, widget chrome.
 plugins/
   DreamTray.Plugin.CyberVfd/   Bundled plugin; staged into the app's plugins\.
+  DreamTray.Plugin.AulaHero/   Bundled plugin: AULA HERO keyboard lighting off during blackout.
 ```
 
 ### Where the sensor code came from
